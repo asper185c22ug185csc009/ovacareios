@@ -139,13 +139,21 @@ async function main() {
     ...(IOS_APP_PATH ? { 'appium:app': IOS_APP_PATH } : { 'appium:bundleId': BUNDLE_ID }),
     'appium:noReset': true,
     'appium:newCommandTimeout': 180,
-    'appium:wdaLaunchTimeout': 120000,
+    'appium:wdaLaunchTimeout': 300000,
+    'appium:wdaConnectionTimeout': 300000,
+    'appium:wdaStartupRetries': 3,
+    'appium:wdaStartupRetryInterval': 10000,
+    'appium:showXcodeLog': (process.env.SHOW_XCODE_LOG || 'false').toLowerCase() === 'true',
     'appium:autoAcceptAlerts': false,
     'appium:shouldTerminateApp': false,
   };
 
+  let sessionStarted = false;
+  let sessionError = '';
+
   try {
     await client.createSession(caps);
+    sessionStarted = true;
     console.log(`[iOS Appium] Session started: ${client.sessionId}`);
 
     // Clean cold start for deterministic onboarding checks
@@ -314,6 +322,16 @@ async function main() {
         return 'Doctor credentials submitted via live Appium session';
       });
     }
+  } catch (err) {
+    sessionError = err?.message || String(err);
+    console.error(`[iOS Appium] Session/runtime error: ${sessionError}`);
+    if (!sessionStarted) {
+      for (const tc of cases) {
+        if (tc.status === 'NOT RUN' && tc.automation === 'Live Appium') {
+          mark(tc.id, 'BLOCKED', 'Appium session failed to start (WebDriverAgent timeout/error)', 0, '', sessionError);
+        }
+      }
+    }
   } finally {
     await client.deleteSession();
   }
@@ -351,7 +369,7 @@ async function main() {
   console.log(`\n[iOS Appium] Total: ${summary.total} | Executed: ${summary.executed} | Passed: ${summary.passed} | Failed: ${summary.failed} | Skipped: ${summary.skipped}`);
   console.log(`[iOS Appium] Excel report saved: ${summary.reportPath}`);
 
-  if (summary.failed > 0) {
+  if (summary.failed > 0 || !sessionStarted) {
     process.exitCode = 1;
   }
 }

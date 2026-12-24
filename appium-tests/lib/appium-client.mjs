@@ -67,12 +67,12 @@ export class AppiumClient {
     }
   }
 
-  async createSession(capabilities) {
+  async createSession(capabilities, timeoutMs = Number(process.env.SESSION_TIMEOUT_MS || 420000)) {
     const res = await this.request(
       'POST',
       '/session',
       { capabilities: { alwaysMatch: capabilities, firstMatch: [{}] } },
-      180000
+      timeoutMs
     );
     this.sessionId = res.sessionId || res.capabilities?.sessionId;
     if (!this.sessionId) {
