@@ -139,6 +139,7 @@ async function main() {
     ...(IOS_APP_PATH ? { 'appium:app': IOS_APP_PATH } : { 'appium:bundleId': BUNDLE_ID }),
     'appium:noReset': true,
     'appium:newCommandTimeout': 180,
+    'appium:simulatorStartupTimeout': 300000,
     'appium:wdaLaunchTimeout': 600000,
     'appium:wdaConnectionTimeout': 600000,
     'appium:wdaStartupRetries': 5,

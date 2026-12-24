@@ -136,6 +136,14 @@ jobs:
           appium --version
           appium driver list --installed
 
+      - name: Launch Simulator UI for Appium
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          open -a Simulator --args -CurrentDeviceUDID "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" launchctl list >/dev/null
+
       - name: Start Appium Server
         if: ${{ inputs.run_mode != 'catalog-only' }}
         run: |
