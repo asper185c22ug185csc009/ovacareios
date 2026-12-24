@@ -23,7 +23,7 @@ export function detectBootedSimulator() {
 }
 
 export class AppiumClient {
-  constructor({ host = '127.0.0.1', port = 4723, path = '', requestTimeoutMs = 30000 } = {}) {
+  constructor({ host = '127.0.0.1', port = 4723, path = '', requestTimeoutMs = Number(process.env.APPIUM_REQUEST_TIMEOUT_MS || 60000) } = {}) {
     const cleanPath = path ? `/${path.replace(/^\/+|\/+$/g, '')}` : '';
     this.baseUrl = `http://${host}:${port}${cleanPath}`;
     this.requestTimeoutMs = requestTimeoutMs;
@@ -169,16 +169,16 @@ export class AppiumClient {
     return this.request('POST', `/session/${this.sessionId}/back`, {});
   }
 
-  async executeScript(script, args = []) {
-    return this.request('POST', `/session/${this.sessionId}/execute/sync`, { script, args });
+  async executeScript(script, args = [], timeoutMs = this.requestTimeoutMs) {
+    return this.request('POST', `/session/${this.sessionId}/execute/sync`, { script, args }, timeoutMs);
   }
 
   async terminateApp(bundleId) {
-    return this.executeScript('mobile: terminateApp', [{ bundleId }]);
+    return this.executeScript('mobile: terminateApp', [{ bundleId }], 90000);
   }
 
   async activateApp(bundleId) {
-    return this.executeScript('mobile: activateApp', [{ bundleId }]);
+    return this.executeScript('mobile: activateApp', [{ bundleId }], 90000);
   }
 
   async hideKeyboard() {
