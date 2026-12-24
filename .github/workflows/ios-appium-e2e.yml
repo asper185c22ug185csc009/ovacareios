@@ -1,0 +1,163 @@
+name: OvaCare iOS Appium E2E & Excel Report
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_mode:
+        description: 'Run live Appium E2E on macOS Simulator or export 400-case Excel catalog only'
+        required: false
+        default: 'e2e'
+        type: choice
+        options: ['e2e', 'catalog-only']
+      simulator_device:
+        description: 'Preferred iOS Simulator device name (falls back to first available iPhone)'
+        required: false
+        default: 'iPhone 16'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ios-appium:
+    name: iOS Appium XCUITest (400 Test Cases)
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    env:
+      IOS_PROJECT: ovacare copy.xcodeproj
+      IOS_SCHEME: ovacare
+      IOS_BUNDLE_ID: com.saveetha.ovacare
+      REPORT_DIR: ${{ github.workspace }}/appium-tests/reports
+      APPIUM_HOST: 127.0.0.1
+      APPIUM_PORT: '4723'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Appium report dependencies
+        working-directory: appium-tests
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Export 400-Case Excel Catalog (catalog-only mode)
+        if: ${{ inputs.run_mode == 'catalog-only' }}
+        working-directory: appium-tests
+        run: npm run export:catalog
+
+      - name: Select Simulator & Boot Device
+        id: sim
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        run: |
+          PREFERRED="${{ inputs.simulator_device || 'iPhone 16' }}"
+          xcodebuild -version
+          python3 - "$PREFERRED" <<'PY'
+          import json, os, re, subprocess, sys
+
+          preferred = sys.argv[1]
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True))
+          candidates = []
+          for runtime, devs in data.get("devices", {}).items():
+              m = re.search(r"iOS[-.](\d+)[-.](\d+)", runtime)
+              if not m:
+                  continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for d in devs:
+                  if d.get("name", "").startswith("iPhone"):
+                      candidates.append((ver, d["name"], d["udid"]))
+
+          candidates.sort(key=lambda x: (x[1] == preferred, x[0]), reverse=True)
+          if not candidates:
+              sys.exit("No available iPhone simulator found")
+          ver, name, udid = candidates[0]
+          ver_str = f"{ver[0]}.{ver[1]}"
+          print(f"Selected simulator: {name} (iOS {ver_str}) UDID={udid}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"name={name}\n")
+              f.write(f"udid={udid}\n")
+              f.write(f"version={ver_str}\n")
+          PY
+          UDID=$(grep '^udid=' "$GITHUB_OUTPUT" | cut -d= -f2)
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Build OvaCare iOS App for Simulator
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        run: |
+          xcodebuild \
+            -project "$IOS_PROJECT" \
+            -scheme "$IOS_SCHEME" \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath appium-tests/build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          APP_PATH=$(find appium-tests/build/Build/Products -name "ovacare.app" -type d | head -n 1)
+          echo "Built app: $APP_PATH"
+          echo "IOS_APP_PATH=$GITHUB_WORKSPACE/$APP_PATH" >> "$GITHUB_ENV"
+
+      - name: Install Appium & XCUITest Driver
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        run: |
+          npm install -g appium
+          appium driver install xcuitest
+          appium --version
+          appium driver list --installed
+
+      - name: Start Appium Server
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        run: |
+          nohup appium --address 127.0.0.1 --port 4723 --log /tmp/appium.log > /tmp/appium-stdout.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4723/status >/dev/null; then
+              echo "Appium server is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/appium.log || true
+          exit 1
+
+      - name: Run 400-Case iOS Appium E2E Suite (Excel Report)
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        working-directory: appium-tests
+        env:
+          IOS_DEVICE_NAME: ${{ steps.sim.outputs.name }}
+          IOS_PLATFORM_VERSION: ${{ steps.sim.outputs.version }}
+          IOS_UDID: ${{ steps.sim.outputs.udid }}
+          TEST_PATIENT_EMAIL: ${{ secrets.TEST_PATIENT_EMAIL }}
+          TEST_PATIENT_PASSWORD: ${{ secrets.TEST_PATIENT_PASSWORD }}
+          TEST_DOCTOR_EMAIL: ${{ secrets.TEST_DOCTOR_EMAIL }}
+          TEST_DOCTOR_PASSWORD: ${{ secrets.TEST_DOCTOR_PASSWORD }}
+        run: npm run test:e2e
+
+      - name: Stop Appium Server
+        if: always() && inputs.run_mode != 'catalog-only'
+        run: pkill -f "appium" || true
+
+      - name: Upload 400-Case Excel Report & Screenshots Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ovacare-ios-appium-400-report-${{ github.run_number }}
+          path: |
+            appium-tests/reports/*.xlsx
+            appium-tests/reports/*.json
+            appium-tests/reports/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 30

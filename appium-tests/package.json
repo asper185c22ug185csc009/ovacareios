@@ -1,0 +1,14 @@
+{
+  "name": "ovacare-ios-appium-suite",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "OvaCare iOS Appium XCUITest E2E suite with 400 test cases and formatted Excel (.xlsx) reports.",
+  "scripts": {
+    "export:catalog": "node export-catalog.mjs",
+    "test:e2e": "node e2e/appium-ios.test.mjs"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}
