@@ -111,20 +111,22 @@ jobs:
           echo "Built app: $APP_PATH"
           echo "IOS_APP_PATH=$GITHUB_WORKSPACE/$APP_PATH" >> "$GITHUB_ENV"
 
-      - name: Warm Simulator for Appium
+      - name: Verify Simulator Is Ready for Appium
         if: ${{ inputs.run_mode != 'catalog-only' }}
         run: |
           UDID="${{ steps.sim.outputs.udid }}"
-          xcrun simctl shutdown "$UDID" || true
-          open -a Simulator || true
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
+          python3 - "$UDID" <<'PY'
+          import json, subprocess, sys
+
+          udid = sys.argv[1]
+          devices = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "booted", "-j"], text=True
+          )).get("devices", {})
+          if not any(device.get("udid") == udid and device.get("state") == "Booted"
+                     for runtime_devices in devices.values() for device in runtime_devices):
+              sys.exit(f"Selected simulator {udid} is no longer booted")
+          PY
           xcrun simctl spawn "$UDID" launchctl list >/dev/null
-          for i in $(seq 1 30); do
-            STATUS=$(xcrun simctl spawn "$UDID" launchctl print system 2>/dev/null | grep -c "state = running" || true)
-            [ "$STATUS" -gt 0 ] && break
-            sleep 2
-          done
 
       - name: Install Appium & XCUITest Driver
         if: ${{ inputs.run_mode != 'catalog-only' }}
