@@ -111,10 +111,25 @@ jobs:
           echo "Built app: $APP_PATH"
           echo "IOS_APP_PATH=$GITHUB_WORKSPACE/$APP_PATH" >> "$GITHUB_ENV"
 
+      - name: Warm Simulator for Appium
+        if: ${{ inputs.run_mode != 'catalog-only' }}
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          xcrun simctl shutdown "$UDID" || true
+          open -a Simulator || true
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" launchctl list >/dev/null
+          for i in $(seq 1 30); do
+            STATUS=$(xcrun simctl spawn "$UDID" launchctl print system 2>/dev/null | grep -c "state = running" || true)
+            [ "$STATUS" -gt 0 ] && break
+            sleep 2
+          done
+
       - name: Install Appium & XCUITest Driver
         if: ${{ inputs.run_mode != 'catalog-only' }}
         run: |
-          npm install -g appium
+          npm install -g appium@3.9.1
           appium driver install xcuitest
           appium --version
           appium driver list --installed
@@ -140,7 +155,7 @@ jobs:
           IOS_DEVICE_NAME: ${{ steps.sim.outputs.name }}
           IOS_PLATFORM_VERSION: ${{ steps.sim.outputs.version }}
           IOS_UDID: ${{ steps.sim.outputs.udid }}
-          SESSION_TIMEOUT_MS: '420000'
+          SESSION_TIMEOUT_MS: '900000'
           TEST_PATIENT_EMAIL: ${{ secrets.TEST_PATIENT_EMAIL }}
           TEST_PATIENT_PASSWORD: ${{ secrets.TEST_PATIENT_PASSWORD }}
           TEST_DOCTOR_EMAIL: ${{ secrets.TEST_DOCTOR_EMAIL }}
